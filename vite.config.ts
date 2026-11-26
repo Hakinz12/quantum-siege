@@ -7,13 +7,16 @@ import { defineConfig, loadEnv } from "vite";
 // VITE_QORE_REST_URL to an endpoint that allows your origin.
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, ".", "");
-  const target = env.QORE_REST_PROXY_TARGET || "http://localhost:1317";
+  // Defaults to the public testnet, so a fresh clone works without a .env file.
+  const target = env.QORE_REST_PROXY_TARGET || "https://api-testnet.qore.host";
   const proxy = {
     "/lcd": { target, changeOrigin: true, rewrite: (p: string) => p.replace(/^\/lcd/, "") },
   };
   return {
     plugins: [react()],
-    server: { port: 5173, proxy },
+    // strictPort: if an older copy still holds 5173, fail loudly instead of
+    // silently moving to 5174 while the browser keeps showing the old copy.
+    server: { port: 5173, strictPort: true, proxy },
     preview: { proxy },
   };
 });

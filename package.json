@@ -1,16 +1,21 @@
 {
   "name": "quantum-siege",
-  "version": "0.0.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
-  "description": "A minimal Vite + React + TypeScript QoreChain dApp using @qorechain/sdk to read balances and tokenomics.",
+  "description": "Quantum Siege: an action survival game for the QoreChain Developer Fest (Quantum Pass). Seals run results on QoreChain with a hybrid-signed transaction via QoreX.",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
   },
   "dependencies": {
+    "@fontsource-variable/inter": "^5.3.0",
+    "@fontsource-variable/orbitron": "^5.3.0",
+    "@qorechain/qorex-types": "^0.1.0",
     "@qorechain/sdk": "^0.14.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
@@ -19,7 +24,9 @@
     "@types/react": "^18.3.0",
     "@types/react-dom": "^18.3.0",
     "@vitejs/plugin-react": "^4.3.0",
+    "prettier": "^3.10.1",
     "typescript": "^5.6.3",
-    "vite": "^5.4.0"
+    "vite": "^5.4.0",
+    "vitest": "^2.1.9"
   }
 }
