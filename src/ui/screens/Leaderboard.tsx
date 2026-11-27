@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { fetchQorechainLeaderboard, type LeaderboardEntry, type LeaderboardKind } from "../../chain/leaderboard";
-import { REGISTRY_ADDRESS, REST_URL, restTxUrl } from "../../chain/config";
+import { REGISTRY_ADDRESS, REST_URL } from "../../chain/config";
 import { dailySeed } from "../../siege/record";
 import { clock } from "../components/Hud";
+import { ProofModal } from "../components/ProofModal";
 import { WalletConnect } from "../components/WalletConnect";
 import { useOnline } from "../hooks/useOnline";
 
@@ -24,6 +25,7 @@ export function Leaderboard({ onBack }: Props) {
   const [kind, setKind] = useState<LeaderboardKind>("overall");
   const [view, setView] = useState<View>({ state: "idle" });
   const online = useOnline();
+  const [proofFor, setProofFor] = useState<LeaderboardEntry | undefined>();
 
   const load = useCallback(async () => {
     if (!REGISTRY_ADDRESS) return;
@@ -138,9 +140,9 @@ export function Leaderboard({ onBack }: Props) {
                   <td>{clock(entry.seconds)}</td>
                   <td>{entry.level}</td>
                   <td>
-                    <a href={restTxUrl(entry.txHash)} target="_blank" rel="noreferrer">
-                      TX JSON ↗
-                    </a>
+                    <button type="button" className="btn btn-quiet btn-small" onClick={() => setProofFor(entry)}>
+                      VERIFY
+                    </button>
                   </td>
                 </tr>
               ))}
@@ -158,6 +160,7 @@ export function Leaderboard({ onBack }: Props) {
         ) : null}
         <span>A score is a signed record from the player. The chain shows who sent it, not that the run was fair.</span>
       </footer>
+      {proofFor ? <ProofModal entry={proofFor} onClose={() => setProofFor(undefined)} /> : null}
       <button className="btn btn-quiet leaderboard-back" onClick={onBack}>
         ← BACK TO HANGAR
       </button>

@@ -1645,3 +1645,85 @@ button:disabled {
 .proof-links a {
   color: var(--cyan);
 }
+
+/* Leaderboard proof panel */
+.proof-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  padding: 14px;
+  background: rgba(2, 8, 17, 0.8);
+  backdrop-filter: blur(6px);
+  overflow: auto;
+}
+.proof-card {
+  width: min(100%, 560px);
+  max-height: 94vh;
+  overflow: auto;
+  padding: 22px;
+  border: 1px solid rgba(90, 174, 229, 0.45);
+  border-radius: 14px;
+  background: linear-gradient(145deg, #0d1d34, #081426);
+  box-shadow: 0 20px 80px rgba(0, 0, 0, 0.55);
+}
+.proof-card h2 {
+  margin: 0 0 6px;
+  font: 700 clamp(1.25rem, 4vw, 1.6rem) var(--display);
+  letter-spacing: -0.03em;
+}
+.proof-state {
+  margin: 14px 0;
+  color: var(--muted);
+}
+.proof-list {
+  margin: 16px 0 8px;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 10px;
+}
+.proof-list li {
+  display: grid;
+  grid-template-columns: 26px 1fr;
+  gap: 10px;
+  align-items: start;
+}
+.proof-list b {
+  display: block;
+  font-size: 0.92rem;
+}
+.proof-list small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+.proof-mark {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  font-weight: 700;
+}
+.proof-ok .proof-mark {
+  color: #04261f;
+  background: var(--teal);
+}
+.proof-bad .proof-mark {
+  color: #2a0510;
+  background: var(--danger);
+}
+.proof-summary {
+  margin: 12px 0 8px;
+  font-weight: 600;
+}
+.proof-hash code {
+  word-break: break-all;
+  font-size: 0.72rem;
+}
+.proof-card .btn {
+  margin-top: 8px;
+}

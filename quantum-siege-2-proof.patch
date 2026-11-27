@@ -1,0 +1,443 @@
+diff --git a/README.md b/README.md
+index 189d3ae..eeb428f 100644
+--- a/README.md
++++ b/README.md
+@@ -70,7 +70,9 @@ curl -s https://api-testnet.qore.host/qorechain/pqc/v1/account/<qor1-address>
+ Daily and Overall tables come only from the chain. The game asks the REST API for transfers to the score registry
+ (`transfer.recipient='<registry>'`, newest first, up to 500) and keeps a record only when it passes the same checks
+ as sealing, plus: it is one bank send to the registry, and its memo is a valid run record whose checksum matches.
+-Each player appears once, with their best record. If the chain cannot be reached the screen says so, and if nobody has
++Each player appears once, with their best record. The **VERIFY** button on a row reads that transaction from the chain
++again, right then, and shows each check (succeeded, memo matches, sender and registry, hybrid-signature extension,
++`pqc_hybrid_verify` verified) with a link to the raw transaction. If the chain cannot be reached the screen says so, and if nobody has
+ sealed a score it says that. Nothing is filled in locally.
+ 
+ **What a score means.** A record is a signed claim made by the player's browser. The chain proves who sent it, when,
+diff --git a/src/chain/proof.ts b/src/chain/proof.ts
+new file mode 100644
+index 0000000..66b4a0a
+--- /dev/null
++++ b/src/chain/proof.ts
+@@ -0,0 +1,90 @@
++// The checks behind a leaderboard row's "verify" panel. They are the same facts the seal flow and the leaderboard
++// require, shown one by one so a person can see why a record counts. Pure: it only reads what the chain returned.
++import { decodeRecord } from "../siege/record";
++import type { RunSummary } from "../siege/types";
++import { hasHybridExtension } from "./hybrid";
++import type { ReadBack } from "./readback";
++
++export interface ProofCheck {
++  id: "success" | "memo" | "parties" | "extension" | "verified";
++  label: string;
++  ok: boolean;
++  detail: string;
++}
++
++export interface ProofInput {
++  /** What the chain returned for the transaction. */
++  read: ReadBack;
++  /** The score shown on the leaderboard row. */
++  entry: RunSummary;
++  /** The account that sent it, as the leaderboard shows it. */
++  pilot: string;
++  /** The score registry address, when one is configured. */
++  registry: string | undefined;
++}
++
++function sameRun(a: RunSummary, b: RunSummary): boolean {
++  return (
++    a.seed === b.seed &&
++    a.score === b.score &&
++    a.kills === b.kills &&
++    a.seconds === b.seconds &&
++    a.level === b.level &&
++    a.survivedQDay === b.survivedQDay
++  );
++}
++
++/** The five checks for one transaction, in the order a person would read them. Empty when the chain returned nothing. */
++export function proofChecks({ read, entry, pilot, registry }: ProofInput): ProofCheck[] {
++  if (!read.found) return [];
++  const decoded = read.memo === undefined ? undefined : decodeRecord(read.memo);
++  const partiesOk = read.signer === pilot && (registry === undefined || read.recipient === registry);
++  return [
++    {
++      id: "success",
++      label: "The transaction succeeded on chain",
++      ok: read.code === 0,
++      detail:
++        read.code === 0
++          ? read.height
++            ? `Result code 0, block ${read.height}.`
++            : "Result code 0."
++          : `The chain returned result code ${read.code ?? "none"}.`,
++    },
++    {
++      id: "memo",
++      label: "The memo holds this exact score",
++      ok: decoded !== undefined && sameRun(decoded, entry),
++      detail:
++        decoded === undefined
++          ? "The memo is not a valid score record (it does not match its checksum)."
++          : sameRun(decoded, entry)
++            ? "The record's checksum is valid and its numbers match the row."
++            : "The record is valid but its numbers differ from the row.",
++    },
++    {
++      id: "parties",
++      label: "Sent by this pilot to the score registry",
++      ok: partiesOk,
++      detail: partiesOk
++        ? "The sender and the recipient are the ones expected."
++        : "The sender or the recipient is not the one expected.",
++    },
++    {
++      id: "extension",
++      label: "Carries the post-quantum signature extension",
++      ok: hasHybridExtension(read.extensionTypes),
++      detail: hasHybridExtension(read.extensionTypes)
++        ? "The transaction body includes the PQCHybridSignature extension."
++        : "No PQCHybridSignature extension was found in the transaction body.",
++    },
++    {
++      id: "verified",
++      label: "The chain verified the hybrid signature",
++      ok: read.hybridVerified,
++      detail: read.hybridVerified
++        ? "The chain emitted a pqc_hybrid_verify event with status verified."
++        : "No pqc_hybrid_verify event with status verified was found.",
++    },
++  ];
++}
+diff --git a/src/ui/components/ProofModal.tsx b/src/ui/components/ProofModal.tsx
+new file mode 100644
+index 0000000..f3ad99d
+--- /dev/null
++++ b/src/ui/components/ProofModal.tsx
+@@ -0,0 +1,118 @@
++import { useEffect, useRef, useState } from "react";
++import { EXPLORER_URL, REGISTRY_ADDRESS, REST_URL, restTxUrl } from "../../chain/config";
++import { proofChecks, type ProofCheck } from "../../chain/proof";
++import { readBackTx, readPqcAccount, type PqcAccount } from "../../chain/readback";
++import type { LeaderboardEntry } from "../../chain/leaderboard";
++
++interface Props {
++  entry: LeaderboardEntry;
++  onClose: () => void;
++}
++
++type State =
++  { state: "loading" } | { state: "missing" } | { state: "ready"; checks: ProofCheck[]; pqc: PqcAccount | undefined };
++
++function short(address: string): string {
++  return `${address.slice(0, 8)}…${address.slice(-5)}`;
++}
++
++/** Re-reads one leaderboard record from the chain and shows each check that makes it count. */
++export function ProofModal({ entry, onClose }: Props) {
++  const [view, setView] = useState<State>({ state: "loading" });
++  const closeRef = useRef<HTMLButtonElement>(null);
++
++  useEffect(() => {
++    let cancelled = false;
++    void (async () => {
++      const [read, pqc] = await Promise.all([
++        readBackTx(REST_URL, entry.txHash, { attempts: 2, delayMs: 800 }),
++        readPqcAccount(REST_URL, entry.address),
++      ]);
++      if (cancelled) return;
++      const checks = proofChecks({ read, entry, pilot: entry.address, registry: REGISTRY_ADDRESS });
++      setView(checks.length === 0 ? { state: "missing" } : { state: "ready", checks, pqc });
++    })();
++    return () => {
++      cancelled = true;
++    };
++  }, [entry]);
++
++  useEffect(() => {
++    closeRef.current?.focus();
++    const onKey = (event: KeyboardEvent): void => {
++      if (event.key === "Escape") onClose();
++    };
++    window.addEventListener("keydown", onKey);
++    return () => window.removeEventListener("keydown", onKey);
++  }, [onClose]);
++
++  const failed = view.state === "ready" ? view.checks.filter((c) => !c.ok).length : 0;
++
++  return (
++    <div className="proof-overlay" role="dialog" aria-modal="true" aria-labelledby="proof-title" onClick={onClose}>
++      <div className="proof-card" onClick={(event) => event.stopPropagation()}>
++        <h2 id="proof-title">Proof for {short(entry.address)}</h2>
++        <p className="muted">
++          Score {entry.score.toLocaleString("en-US")}. Read from QoreChain just now by your browser, not from the game.
++        </p>
++
++        {view.state === "loading" ? <p className="proof-state">Reading the transaction from the chain…</p> : null}
++        {view.state === "missing" ? (
++          <p className="proof-state">
++            The chain did not return this transaction right now. Check your connection and try again, or open the raw
++            transaction below.
++          </p>
++        ) : null}
++
++        {view.state === "ready" ? (
++          <>
++            <ul className="proof-list">
++              {view.checks.map((check) => (
++                <li key={check.id} className={check.ok ? "proof-ok" : "proof-bad"}>
++                  <span className="proof-mark" aria-hidden="true">
++                    {check.ok ? "✓" : "✕"}
++                  </span>
++                  <div>
++                    <b>
++                      {check.label}
++                      <span className="sr-only">{check.ok ? ": passed" : ": failed"}</span>
++                    </b>
++                    <small>{check.detail}</small>
++                  </div>
++                </li>
++              ))}
++            </ul>
++            <p className="proof-summary" role="status">
++              {failed === 0
++                ? "All five checks pass, so this record counts as sealed."
++                : `${failed} of 5 checks failed, so this record would not count as sealed.`}
++            </p>
++            {view.pqc ? (
++              <p className="muted">
++                Extra evidence: the pilot&apos;s post-quantum key is {view.pqc.found ? "on record" : "not on record"}
++                {view.pqc.found ? (view.pqc.possessionProven ? ", and possession is proven." : ".") : "."}
++              </p>
++            ) : null}
++          </>
++        ) : null}
++
++        <p className="muted proof-links">
++          <a href={restTxUrl(entry.txHash)} target="_blank" rel="noreferrer">
++            Raw transaction (REST) ↗
++          </a>{" "}
++          ·{" "}
++          <a href={EXPLORER_URL} target="_blank" rel="noreferrer">
++            Explorer ↗
++          </a>{" "}
++          (switch it to Testnet, then search the hash)
++        </p>
++        <p className="muted proof-hash">
++          <code>{entry.txHash}</code>
++        </p>
++        <button ref={closeRef} type="button" className="btn btn-quiet" onClick={onClose}>
++          CLOSE
++        </button>
++      </div>
++    </div>
++  );
++}
+diff --git a/src/ui/screens/Leaderboard.tsx b/src/ui/screens/Leaderboard.tsx
+index a4a8823..db7f302 100644
+--- a/src/ui/screens/Leaderboard.tsx
++++ b/src/ui/screens/Leaderboard.tsx
+@@ -1,8 +1,9 @@
+ import { useCallback, useEffect, useState } from "react";
+ import { fetchQorechainLeaderboard, type LeaderboardEntry, type LeaderboardKind } from "../../chain/leaderboard";
+-import { REGISTRY_ADDRESS, REST_URL, restTxUrl } from "../../chain/config";
++import { REGISTRY_ADDRESS, REST_URL } from "../../chain/config";
+ import { dailySeed } from "../../siege/record";
+ import { clock } from "../components/Hud";
++import { ProofModal } from "../components/ProofModal";
+ import { WalletConnect } from "../components/WalletConnect";
+ import { useOnline } from "../hooks/useOnline";
+ 
+@@ -24,6 +25,7 @@ export function Leaderboard({ onBack }: Props) {
+   const [kind, setKind] = useState<LeaderboardKind>("overall");
+   const [view, setView] = useState<View>({ state: "idle" });
+   const online = useOnline();
++  const [proofFor, setProofFor] = useState<LeaderboardEntry | undefined>();
+ 
+   const load = useCallback(async () => {
+     if (!REGISTRY_ADDRESS) return;
+@@ -138,9 +140,9 @@ export function Leaderboard({ onBack }: Props) {
+                   <td>{clock(entry.seconds)}</td>
+                   <td>{entry.level}</td>
+                   <td>
+-                    <a href={restTxUrl(entry.txHash)} target="_blank" rel="noreferrer">
+-                      TX JSON ↗
+-                    </a>
++                    <button type="button" className="btn btn-quiet btn-small" onClick={() => setProofFor(entry)}>
++                      VERIFY
++                    </button>
+                   </td>
+                 </tr>
+               ))}
+@@ -158,6 +160,7 @@ export function Leaderboard({ onBack }: Props) {
+         ) : null}
+         <span>A score is a signed record from the player. The chain shows who sent it, not that the run was fair.</span>
+       </footer>
++      {proofFor ? <ProofModal entry={proofFor} onClose={() => setProofFor(undefined)} /> : null}
+       <button className="btn btn-quiet leaderboard-back" onClick={onBack}>
+         ← BACK TO HANGAR
+       </button>
+diff --git a/src/ui/theme.css b/src/ui/theme.css
+index 4ed5cbb..a98b7ed 100644
+--- a/src/ui/theme.css
++++ b/src/ui/theme.css
+@@ -1645,3 +1645,85 @@ button:disabled {
+ .proof-links a {
+   color: var(--cyan);
+ }
++
++/* Leaderboard proof panel */
++.proof-overlay {
++  position: fixed;
++  inset: 0;
++  z-index: 40;
++  display: grid;
++  place-items: center;
++  padding: 14px;
++  background: rgba(2, 8, 17, 0.8);
++  backdrop-filter: blur(6px);
++  overflow: auto;
++}
++.proof-card {
++  width: min(100%, 560px);
++  max-height: 94vh;
++  overflow: auto;
++  padding: 22px;
++  border: 1px solid rgba(90, 174, 229, 0.45);
++  border-radius: 14px;
++  background: linear-gradient(145deg, #0d1d34, #081426);
++  box-shadow: 0 20px 80px rgba(0, 0, 0, 0.55);
++}
++.proof-card h2 {
++  margin: 0 0 6px;
++  font: 700 clamp(1.25rem, 4vw, 1.6rem) var(--display);
++  letter-spacing: -0.03em;
++}
++.proof-state {
++  margin: 14px 0;
++  color: var(--muted);
++}
++.proof-list {
++  margin: 16px 0 8px;
++  padding: 0;
++  list-style: none;
++  display: grid;
++  gap: 10px;
++}
++.proof-list li {
++  display: grid;
++  grid-template-columns: 26px 1fr;
++  gap: 10px;
++  align-items: start;
++}
++.proof-list b {
++  display: block;
++  font-size: 0.92rem;
++}
++.proof-list small {
++  display: block;
++  margin-top: 2px;
++  color: var(--muted);
++  line-height: 1.4;
++}
++.proof-mark {
++  display: grid;
++  place-items: center;
++  width: 24px;
++  height: 24px;
++  border-radius: 50%;
++  font-weight: 700;
++}
++.proof-ok .proof-mark {
++  color: #04261f;
++  background: var(--teal);
++}
++.proof-bad .proof-mark {
++  color: #2a0510;
++  background: var(--danger);
++}
++.proof-summary {
++  margin: 12px 0 8px;
++  font-weight: 600;
++}
++.proof-hash code {
++  word-break: break-all;
++  font-size: 0.72rem;
++}
++.proof-card .btn {
++  margin-top: 8px;
++}
+diff --git a/tests/proof.test.ts b/tests/proof.test.ts
+new file mode 100644
+index 0000000..fd270d9
+--- /dev/null
++++ b/tests/proof.test.ts
+@@ -0,0 +1,68 @@
++import { describe, expect, it } from "vitest";
++import { proofChecks } from "../src/chain/proof";
++import type { ReadBack } from "../src/chain/readback";
++import { encodeRecord } from "../src/siege/record";
++import type { RunSummary } from "../src/siege/types";
++
++const PILOT = "qor1pilotpilotpilotpilotpilotpilotpilotpil";
++const REGISTRY = "qor13k8wlkwetd8k2tztf0fenkhsdxnlvrszktq0zu";
++const entry: RunSummary = { seed: 7, score: 1234, kills: 40, seconds: 95, survivedQDay: true, level: 6 };
++
++function good(): ReadBack {
++  return {
++    found: true,
++    code: 0,
++    height: "123",
++    memo: encodeRecord(entry),
++    extensionTypes: ["/qorechain.pqc.v1.PQCHybridSignature"],
++    hybridVerified: true,
++    signer: PILOT,
++    recipient: REGISTRY,
++  };
++}
++const run = (read: ReadBack, e: RunSummary = entry) =>
++  proofChecks({ read, entry: e, pilot: PILOT, registry: REGISTRY });
++const failing = (read: ReadBack, e?: RunSummary) =>
++  run(read, e)
++    .filter((c) => !c.ok)
++    .map((c) => c.id);
++
++describe("proof checks", () => {
++  it("passes all five checks for a good record", () => {
++    const checks = run(good());
++    expect(checks.map((c) => c.id)).toEqual(["success", "memo", "parties", "extension", "verified"]);
++    expect(checks.every((c) => c.ok)).toBe(true);
++  });
++
++  it("returns nothing when the chain returned nothing", () => {
++    expect(run({ found: false, extensionTypes: [], hybridVerified: false })).toEqual([]);
++  });
++
++  it("fails each check on its own", () => {
++    expect(failing({ ...good(), code: 5 })).toEqual(["success"]);
++    expect(failing({ ...good(), memo: "QDS2|7|1234|40|95|1|6|1|0|deadbeef" })).toEqual(["memo"]);
++    expect(failing({ ...good(), memo: "not a record" })).toEqual(["memo"]);
++    expect(failing({ ...good(), signer: "qor1someoneelse" })).toEqual(["parties"]);
++    expect(failing({ ...good(), recipient: "qor1elsewhere" })).toEqual(["parties"]);
++    expect(failing({ ...good(), extensionTypes: [] })).toEqual(["extension"]);
++    expect(failing({ ...good(), hybridVerified: false })).toEqual(["verified"]);
++  });
++
++  it("fails the memo check when the row shows different numbers than the memo", () => {
++    expect(failing(good(), { ...entry, score: 999999 })).toEqual(["memo"]);
++  });
++
++  it("accepts the extension in either place in the body (type match is by name)", () => {
++    expect(failing({ ...good(), extensionTypes: ["/some.other.PQCHybridSignature"] })).toEqual([]);
++  });
++
++  it("does not require a recipient match when no registry is configured", () => {
++    const checks = proofChecks({
++      read: { ...good(), recipient: "qor1elsewhere" },
++      entry,
++      pilot: PILOT,
++      registry: undefined,
++    });
++    expect(checks.every((c) => c.ok)).toBe(true);
++  });
++});

@@ -70,7 +70,9 @@ curl -s https://api-testnet.qore.host/qorechain/pqc/v1/account/<qor1-address>
 Daily and Overall tables come only from the chain. The game asks the REST API for transfers to the score registry
 (`transfer.recipient='<registry>'`, newest first, up to 500) and keeps a record only when it passes the same checks
 as sealing, plus: it is one bank send to the registry, and its memo is a valid run record whose checksum matches.
-Each player appears once, with their best record. If the chain cannot be reached the screen says so, and if nobody has
+Each player appears once, with their best record. The **VERIFY** button on a row reads that transaction from the chain
+again, right then, and shows each check (succeeded, memo matches, sender and registry, hybrid-signature extension,
+`pqc_hybrid_verify` verified) with a link to the raw transaction. If the chain cannot be reached the screen says so, and if nobody has
 sealed a score it says that. Nothing is filled in locally.
 
 **What a score means.** A record is a signed claim made by the player's browser. The chain proves who sent it, when,
