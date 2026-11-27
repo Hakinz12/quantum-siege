@@ -18,7 +18,7 @@ Built for the QoreChain Developer Fest, **Quantum Pass** category.
 | Requirement | Where |
 | --- | --- |
 | A small original app or game | The game itself: `src/siege/` (rules), `src/render/` and `src/ui/` (screens) |
-| Built with `create-qorechain-dapp` | Started from `npx create-qorechain-dapp qday-siege --template fullstack-web --network testnet --package-manager npm --yes`. The first commit in the history is the untouched scaffold; the starter's Vite setup, `/lcd` REST proxy and `.env` handling are kept. |
+| Built with `create-qorechain-dapp` | Started from `npx create-qorechain-dapp quantum-siege --template fullstack-web --network testnet --package-manager npm --yes`. The first commit in the history is the untouched scaffold; the starter's Vite setup, `/lcd` REST proxy and `.env` handling are kept. |
 | QoreX connected | `src/chain/wallet.ts` and the **Connect QoreX** button (`src/ui/components/WalletConnect.tsx`). Uses `@qorechain/qorex-types` (`getQorexNative`, `hasCapability`). |
 | Runs on the Diana testnet | Chain id `qorechain-diana`, REST `https://api-testnet.qore.host` (`src/chain/config.ts`). Nothing touches mainnet. |
 | One hybrid-signed transaction, read back from the chain | `src/chain/passport.ts` sends it and `src/chain/readback.ts` reads it back. See "How a score is sealed". |

@@ -5,7 +5,7 @@ Keep to what is true: if something is not done, leave it out.
 
 ## Name
 
-Quantum Seige
+Quantum Siege
 
 ## One-line description
 
@@ -23,7 +23,7 @@ records.
 
 ## Long description
 
-Quantum Seige is a small original arena game with the Q-Day idea built into the rules. Classical shields stop ordinary
+Quantum Siege is a small original arena game with the Q-Day idea built into the rules. Classical shields stop ordinary
 enemies but break for good at 1:30, and quantum enemies slip past them. Players choose upgrades as they level up, and the
 Lattice Shield is the one that survives Q-Day. The simulation is plain TypeScript with a fixed time step and a seeded
 random generator, so the same seed and inputs always give the same run. The daily challenge uses the UTC day as the seed, so

@@ -19,7 +19,7 @@ proof read back from the chain. Do not show anything that is not real.
 
 | Time | On screen | Say |
 | --- | --- | --- |
-| 0:00 to 0:10 | Menu screen | "This is Quantum Seige, my Quantum Pass entry. It is a small survival game about the day quantum computers break today's cryptography, and your score can be sealed on QoreChain with a hybrid post-quantum signature." |
+| 0:00 to 0:10 | Menu screen | "This is Quantum Siege, my Quantum Pass entry. It is a small survival game about the day quantum computers break today's cryptography, and your score can be sealed on QoreChain with a hybrid post-quantum signature." |
 | 0:10 to 0:45 | A run: move, the ship auto-fires, collect gems, level up, pick upgrades. On the upgrade screen, point at the **Lattice Shield**. If the Power Blast button turns gold, press Space once | "You move, the ship shoots the nearest enemy by itself, and gems level you up. The cobalt ring is a classical shield. The teal Lattice Shield is the post-quantum one, and I will take it before Q-Day. Kills charge the Power Blast, and Space releases it." |
 | 0:45 to 1:05 | The Q-Day countdown, then Q-Day: classical shield breaks, quantum enemies close in | "At one minute thirty, Q-Day happens. Every classical shield breaks for good and quantum enemies arrive. Only the Lattice Shield still holds." (Cut ahead if the run is slow; say "skipping ahead" so it is honest.) |
 | 1:05 to 1:15 | Game-over screen with the score | "The run ends and I get my score. The game is fully playable without a wallet." |
