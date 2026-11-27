@@ -4,6 +4,7 @@ import { REGISTRY_ADDRESS, REST_URL, restTxUrl } from "../../chain/config";
 import { dailySeed } from "../../siege/record";
 import { clock } from "../components/Hud";
 import { WalletConnect } from "../components/WalletConnect";
+import { useOnline } from "../hooks/useOnline";
 
 interface Props {
   onBack: () => void;
@@ -22,6 +23,7 @@ type View =
 export function Leaderboard({ onBack }: Props) {
   const [kind, setKind] = useState<LeaderboardKind>("overall");
   const [view, setView] = useState<View>({ state: "idle" });
+  const online = useOnline();
 
   const load = useCallback(async () => {
     if (!REGISTRY_ADDRESS) return;
@@ -76,7 +78,15 @@ export function Leaderboard({ onBack }: Props) {
         </button>
       </div>
 
-      {!REGISTRY_ADDRESS ? (
+      {!online ? (
+        <div className="leaderboard-state">
+          <b>You are offline</b>
+          <p>
+            The leaderboard is read from the chain, so it needs a connection. The game itself still works offline. Press
+            refresh when you are back online.
+          </p>
+        </div>
+      ) : !REGISTRY_ADDRESS ? (
         <div className="leaderboard-state">
           <b>The shared leaderboard is not set up on this build</b>
           <p>

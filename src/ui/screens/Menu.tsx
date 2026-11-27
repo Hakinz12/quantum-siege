@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { dailySeed } from "../../siege/record";
+import { useInstallPrompt } from "../hooks/useInstallPrompt";
 import { useRunLoop } from "../hooks/useRunLoop";
 import { recordsStore } from "../../records/store";
 import { WalletConnect } from "../components/WalletConnect";
@@ -25,6 +26,7 @@ export function Menu({ onPlay, onLeaderboard }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const inputRef = useRef<Input>({ ...NO_INPUT });
   const best = recordsStore.load().bestScore;
+  const { canInstall, install } = useInstallPrompt();
   useRunLoop({ canvasRef, inputRef, seed: 7, mode: "demo" });
 
   useEffect(() => {
@@ -82,6 +84,11 @@ export function Menu({ onPlay, onLeaderboard }: Props) {
           <button className="btn btn-quiet" onClick={onLeaderboard}>
             LEADERBOARD
           </button>
+          {canInstall ? (
+            <button className="btn btn-quiet" onClick={() => void install()}>
+              INSTALL APP
+            </button>
+          ) : null}
           <span className="preview-hint">OPTIONAL QOREX WALLET · SCORES CAN BE SEALED ON QORECHAIN</span>
         </div>
       </section>

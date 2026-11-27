@@ -114,6 +114,14 @@ npm run dev        # http://localhost:5173
 
 Other scripts: `npm test`, `npm run typecheck`, `npm run build`, `npm run preview`.
 
+### Install and play offline
+
+The game is a Progressive Web App. After one visit it loads and plays with no connection, and browsers that support it
+(Chrome, Edge and similar) offer an **Install app** button on the menu. On iPhone or iPad use Share, then Add to Home
+Screen. The service worker only keeps the game itself. The leaderboard, proofs and score uploads always come from the
+chain, so they need a connection and the game says so when offline. A new deploy replaces the stored copy on the next
+visit. The service worker is only active in a production build (`npm run build`, then `npm run preview`).
+
 Playing needs no wallet. To upload a score you need QoreX on the Diana testnet and test QOR from the
 [faucet](https://dashboard.qorechain.io/faucet).
 
@@ -157,7 +165,7 @@ compiled out of production builds.
   [`@qorechain/qorex-types`](https://www.npmjs.com/package/@qorechain/qorex-types) (wallet types and capability check), used in `src/chain/`.
 - `create-qorechain-dapp` (`fullstack-web` template) for the starter project.
 - Inter and Orbitron, self-hosted through [Fontsource](https://fontsource.org) (SIL Open Font License).
-- React, Vite, Vitest, TypeScript and Prettier.
+- React, Vite, [vite-plugin-pwa](https://vite-pwa-org.netlify.app) (offline support and install), Vitest, TypeScript and Prettier.
 - Built with AI assistance: see [AI_USAGE.md](AI_USAGE.md).
 
 ## License

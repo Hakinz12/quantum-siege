@@ -5,6 +5,7 @@ import { preloadSdk, sealRecord, type SealResult, type SealStep } from "../../ch
 import { encodeRecord } from "../../siege/record";
 import type { RunSummary } from "../../siege/types";
 import { recordsStore } from "../../records/store";
+import { useOnline } from "../hooks/useOnline";
 
 const FAILURE_TITLE: Record<string, string> = {
   "memo-too-long": "The record is too long",
@@ -29,6 +30,7 @@ export function SealPanel({ run }: Props) {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<SealResult | undefined>();
   const [copied, setCopied] = useState(false);
+  const online = useOnline();
   const memo = useRef(encodeRecord(run)).current;
 
   // The game-over screen is where an upload starts, so this is the moment to fetch the QoreChain library.
@@ -174,9 +176,14 @@ export function SealPanel({ run }: Props) {
       ) : null}
 
       {!done ? (
-        <button type="button" className="btn btn-quiet" onClick={() => void seal()} disabled={busy}>
-          {busy ? "Waiting for QoreX…" : result ? "Try again" : "Upload score"}
-        </button>
+        <>
+          {!online ? (
+            <p className="muted">You are offline. Playing works without a connection, but uploading needs one.</p>
+          ) : null}
+          <button type="button" className="btn btn-quiet" onClick={() => void seal()} disabled={busy || !online}>
+            {busy ? "Waiting for QoreX…" : result ? "Try again" : "Upload score"}
+          </button>
+        </>
       ) : null}
     </section>
   );
