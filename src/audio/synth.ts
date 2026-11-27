@@ -31,6 +31,11 @@ export function isMuted(): boolean {
   return muted;
 }
 
+/** The shared audio context, once `unlock` has created it. The music uses the same one. */
+export function audioContext(): AudioContext | undefined {
+  return ctx;
+}
+
 export function unlock(): void {
   try {
     if (!ctx) {

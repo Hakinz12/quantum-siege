@@ -140,7 +140,7 @@ src/chain/    QoreX connection, the seal flow, REST read-back and the leaderboar
 src/render/   2D canvas drawing and cosmetic effects. They read the simulation and never change it.
 src/ui/       React screens, HUD, controls, the upload panel and the leaderboard.
 src/records/  Personal best and sealed runs, saved in localStorage when it is available.
-src/audio/    Sounds made with the Web Audio API. No audio files.
+src/audio/    Sound effects and background music made with the Web Audio API. No audio files.
 tests/        Vitest: rules, shields, Q-Day, run records, seal flow, leaderboard, records store, bot sanity.
 ```
 

@@ -1,6 +1,7 @@
 // Runs one game on a canvas: fixed-step simulation, drawing, sound, and a small snapshot for the HUD.
 // React only sees the snapshot (about ten times a second); the world itself lives outside React.
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { stopMusic, syncMusic } from "../../audio/music";
 import { playEvents, unlock } from "../../audio/synth";
 import { Effects } from "../../render/effects";
 import { drawArena } from "../../render/drawArena";
@@ -202,6 +203,9 @@ export function useRunLoop({ canvasRef, seed, mode, inputRef, onOver }: Options)
         if (acc > DT * 6) acc = 0;
       }
       if (!paused) fx.update(dt);
+      if (mode === "play") {
+        syncMusic({ on: !paused && run.phase !== "over", tension: run.t / QDAY_AT, dark: run.qday === "after" });
+      }
 
       const s = (size * dpr) / ARENA;
       ctx.setTransform(s, 0, 0, s, 0, 0);
@@ -231,6 +235,7 @@ export function useRunLoop({ canvasRef, seed, mode, inputRef, onOver }: Options)
 
     return () => {
       cancelAnimationFrame(raf);
+      stopMusic();
       ro.disconnect();
       document.removeEventListener("visibilitychange", onVisibility);
       document.documentElement.dataset.layer = "0";
