@@ -187,10 +187,7 @@ function pump(): void {
   }
 }
 
-/**
- * Called every frame while a run is on screen. `on` is false when the game is paused or over; the music then
- * fades out. It does nothing until the browser has allowed audio (the first tap or key press unlocks it).
- */
+/** Updates the soundtrack and starts playback after the browser has allowed audio. */
 export function syncMusic(state: { on: boolean; tension: number; dark: boolean }): void {
   const ctx = audioContext();
   if (!ctx) return;

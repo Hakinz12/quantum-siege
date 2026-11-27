@@ -1,4 +1,6 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { stopMusic, syncMusic } from "./audio/music";
+import { loadMuted, unlock } from "./audio/synth";
 import { GameOver } from "./ui/screens/GameOver";
 import { Menu, randomSeed } from "./ui/screens/Menu";
 import { Play } from "./ui/screens/Play";
@@ -14,6 +16,24 @@ type Screen =
 
 export function App() {
   const [screen, setScreen] = useState<Screen>({ name: "menu" });
+  useEffect(() => {
+    loadMuted();
+    const startMusic = (): void => {
+      unlock();
+      syncMusic({ on: true, tension: 0, dark: false });
+    };
+    window.addEventListener("pointerdown", startMusic);
+    window.addEventListener("keydown", startMusic);
+    return () => {
+      window.removeEventListener("pointerdown", startMusic);
+      window.removeEventListener("keydown", startMusic);
+      stopMusic();
+    };
+  }, []);
+  useEffect(() => {
+    if (screen.name !== "play") syncMusic({ on: true, tension: 0, dark: false });
+  }, [screen.name]);
+
   const toMenu = useCallback(() => setScreen({ name: "menu" }), []);
   const toLeaderboard = useCallback(() => setScreen({ name: "leaderboard" }), []);
   const play = useCallback(
