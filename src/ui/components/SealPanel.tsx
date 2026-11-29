@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { EXPLORER_URL, REGISTRY_ADDRESS, REST_URL, restTxUrl } from "../../chain/config";
-import { FAUCET_URL } from "../../chain/wallet";
+import { FAUCET_URL, syncSavedQorexAddressToSigner } from "../../chain/wallet";
 import { preloadSdk, sealRecord, type SealResult, type SealStep } from "../../chain/passport";
 import { encodeRecord } from "../../siege/record";
 import type { RunSummary } from "../../siege/types";
@@ -23,13 +23,15 @@ const FAILURE_TITLE: Record<string, string> = {
 
 interface Props {
   run: RunSummary;
+  onHistory: () => void;
 }
 
-export function SealPanel({ run }: Props) {
+export function SealPanel({ run, onHistory }: Props) {
   const [steps, setSteps] = useState<SealStep[]>([]);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<SealResult | undefined>();
   const [copied, setCopied] = useState(false);
+  const [walletUpdatedToSigner, setWalletUpdatedToSigner] = useState(false);
   const online = useOnline();
   const memo = useRef(encodeRecord(run)).current;
 
@@ -42,6 +44,7 @@ export function SealPanel({ run }: Props) {
     setBusy(true);
     setResult(undefined);
     setSteps([]);
+    setWalletUpdatedToSigner(false);
     const r = await sealRecord(memo, {
       restUrl: REST_URL,
       recipient: REGISTRY_ADDRESS,
@@ -52,12 +55,17 @@ export function SealPanel({ run }: Props) {
         }),
     });
     if (r.status !== "failed") {
-      recordsStore.addSealed({
+      setWalletUpdatedToSigner(syncSavedQorexAddressToSigner(r.address));
+      recordsStore.addSealed(r.address, {
         txHash: r.txHash,
         status: r.status,
         score: run.score,
         seed: run.seed,
         at: Date.now(),
+        seconds: run.seconds,
+        kills: run.kills,
+        survivedQDay: run.survivedQDay,
+        level: run.level,
         ...(r.status !== "submitted" && r.evidence.height ? { height: r.evidence.height } : {}),
       });
     }
@@ -151,9 +159,17 @@ export function SealPanel({ run }: Props) {
           ) : null}
         </div>
       ) : null}
+      {walletUpdatedToSigner ? (
+        <p className="muted" role="status">
+          QoreX signed with a different account; the saved wallet now matches the signer.
+        </p>
+      ) : null}
 
       {done ? (
         <>
+          <button type="button" className="btn btn-quiet" onClick={onHistory}>
+            MY UPLOADS
+          </button>
           <p className="hash">
             <span>Transaction</span>
             <code>{result.txHash}</code>

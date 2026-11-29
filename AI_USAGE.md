@@ -12,6 +12,8 @@ was checked.
 - **ChatGPT (OpenAI):** used by the author for early planning and specifications, for the space colour theme and the
   2D space renderer update, for the Connect QoreX button, and for a first version of the leaderboard screen and its
   chain query. Claude reviewed that version, found problems in the query and links, and rewrote those parts.
+- **Copilot SDK (GitHub):** implemented wallet-specific personal records, shared connected-wallet state, and on-chain best-score display.
+- **Copilot SDK (GitHub):** added the per-wallet MY UPLOADS history screen, chain-backed history, and local submitted-record re-check.
 
 ## What the author did
 

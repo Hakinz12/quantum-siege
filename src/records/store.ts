@@ -1,6 +1,7 @@
 // Personal records kept in localStorage. Everything here works without storage (private windows,
 // blocked cookies): the game just forgets between visits.
 import type { RunSummary } from "../siege/types";
+import { isQorAddress } from "../chain/config";
 
 export interface SealedEntry {
   txHash: string;
@@ -10,6 +11,10 @@ export interface SealedEntry {
   /** Unix time in milliseconds. */
   at: number;
   height?: string;
+  seconds?: number;
+  kills?: number;
+  survivedQDay?: boolean;
+  level?: number;
 }
 
 export interface Records {
@@ -25,11 +30,22 @@ export interface StorageLike {
   setItem(key: string, value: string): void;
 }
 
-const KEY = "qday-siege.records.v1";
-const MAX_SEALED = 50;
+const LEGACY_KEY = "qday-siege.records.v1";
+const KEY_PREFIX = "qday-siege.records.v2:";
+const MAX_SEALED = 500;
 
 export function emptyRecords(): Records {
   return { runs: 0, bestScore: 0, bestSeconds: 0, qdaysSurvived: 0, sealed: [] };
+}
+
+export function normalizeOwner(owner: string | undefined): string | undefined {
+  if (typeof owner !== "string") return undefined;
+  const normalized = owner.trim().toLowerCase();
+  return isQorAddress(normalized) ? normalized : undefined;
+}
+
+function recordsKey(owner: string | undefined): string {
+  return `${KEY_PREFIX}${normalizeOwner(owner) ?? "guest"}`;
 }
 
 const count = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0);
@@ -40,13 +56,26 @@ export function parseRecords(raw: string | null): Records {
     const j = JSON.parse(raw) as Partial<Records> | null;
     if (!j || typeof j !== "object") return emptyRecords();
     const sealed = Array.isArray(j.sealed)
-      ? j.sealed.filter(
-          (s): s is SealedEntry =>
-            !!s &&
-            typeof s.txHash === "string" &&
-            (s.status === "sealed" || s.status === "recorded" || s.status === "submitted") &&
-            typeof s.score === "number",
-        )
+      ? j.sealed
+          .filter(
+            (s): s is SealedEntry =>
+              !!s &&
+              typeof s.txHash === "string" &&
+              (s.status === "sealed" || s.status === "recorded" || s.status === "submitted") &&
+              typeof s.score === "number",
+          )
+          .map((s) => ({
+            txHash: s.txHash,
+            status: s.status,
+            score: count(s.score),
+            seed: count(s.seed),
+            at: count(s.at),
+            ...(typeof s.height === "string" ? { height: s.height } : {}),
+            ...(typeof s.seconds === "number" ? { seconds: count(s.seconds) } : {}),
+            ...(typeof s.kills === "number" ? { kills: count(s.kills) } : {}),
+            ...(typeof s.survivedQDay === "boolean" ? { survivedQDay: s.survivedQDay } : {}),
+            ...(typeof s.level === "number" ? { level: count(s.level) } : {}),
+          }))
       : [];
     return {
       runs: count(j.runs),
@@ -68,24 +97,35 @@ export interface RecordedRun {
 }
 
 export function createRecordsStore(storage: StorageLike | undefined) {
-  const read = (): Records => {
+  const write = (key: string, r: Records): void => {
     try {
-      return parseRecords(storage?.getItem(KEY) ?? null);
-    } catch {
-      return emptyRecords();
-    }
-  };
-  const write = (r: Records): void => {
-    try {
-      storage?.setItem(KEY, JSON.stringify(r));
+      storage?.setItem(key, JSON.stringify(r));
     } catch {
       // storage full or blocked: records last for this visit only
     }
   };
+  const read = (owner: string | undefined): Records => {
+    const key = recordsKey(owner);
+    try {
+      const current = storage?.getItem(key) ?? null;
+      if (current !== null) return parseRecords(current);
+
+      if (normalizeOwner(owner) !== undefined) return emptyRecords();
+
+      const legacy = storage?.getItem(LEGACY_KEY) ?? null;
+      const migrated = parseRecords(legacy);
+      write(key, migrated);
+      return migrated;
+    } catch {
+      return emptyRecords();
+    }
+  };
   return {
-    load: read,
-    recordRun(run: RunSummary): RecordedRun {
-      const before = read();
+    load(owner: string | undefined): Records {
+      return read(owner);
+    },
+    recordRun(owner: string | undefined, run: RunSummary): RecordedRun {
+      const before = read(owner);
       const records: Records = {
         ...before,
         runs: before.runs + 1,
@@ -93,14 +133,33 @@ export function createRecordsStore(storage: StorageLike | undefined) {
         bestSeconds: Math.max(before.bestSeconds, run.seconds),
         qdaysSurvived: before.qdaysSurvived + (run.survivedQDay ? 1 : 0),
       };
-      write(records);
+      write(recordsKey(owner), records);
       return { records, previousBest: before.bestScore, isBest: run.score > before.bestScore };
     },
-    addSealed(entry: SealedEntry): Records {
-      const before = read();
+    addSealed(owner: string | undefined, entry: SealedEntry): Records {
+      const before = read(owner);
       const rest = before.sealed.filter((s) => s.txHash !== entry.txHash);
       const records = { ...before, sealed: [entry, ...rest].slice(0, MAX_SEALED) };
-      write(records);
+      write(recordsKey(owner), records);
+      return records;
+    },
+    updateSealedStatus(
+      owner: string | undefined,
+      txHash: string,
+      status: SealedEntry["status"],
+      height?: string,
+    ): Records {
+      const before = read(owner);
+      const rank: Record<SealedEntry["status"], number> = { submitted: 0, recorded: 1, sealed: 2 };
+      const current = before.sealed.find((entry) => entry.txHash === txHash);
+      if (!current || rank[status] <= rank[current.status]) return before;
+      const records: Records = {
+        ...before,
+        sealed: before.sealed.map((entry) =>
+          entry.txHash === txHash ? { ...entry, status, ...(height ? { height } : {}) } : entry,
+        ),
+      };
+      write(recordsKey(owner), records);
       return records;
     },
   };

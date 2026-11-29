@@ -15,11 +15,13 @@ import { decodeRecord } from "../siege/record";
 import type { RunSummary } from "../siege/types";
 import { hasHybridExtension } from "./hybrid";
 import { bankSendParties, hasVerifiedHybridEvent } from "./readback";
+import { isQorAddress } from "./config";
 
 export interface LeaderboardEntry extends RunSummary {
   address: string;
   txHash: string;
   height: number;
+  timestamp?: string;
 }
 export type LeaderboardKind = "daily" | "overall";
 
@@ -38,6 +40,7 @@ interface SearchResponse {
     code?: number;
     height?: string;
     txhash?: string;
+    timestamp?: string;
     events?: Array<{ type?: string; attributes?: Array<{ key?: string; value?: string }> }>;
   }>;
   total?: string;
@@ -61,6 +64,13 @@ export interface LeaderboardOptions {
   fetchImpl?: typeof fetch;
 }
 
+export interface WalletHistoryOptions {
+  restUrl: string;
+  registry: string;
+  address: string;
+  fetchImpl?: typeof fetch;
+}
+
 const PAGE_SIZE = 100;
 const MAX_PAGES = 5;
 
@@ -69,20 +79,26 @@ const MAX_PAGES = 5;
  * take `events`; the second is tried when the first is refused, so either node generation works.
  */
 async function searchPage(
-  options: Required<Pick<LeaderboardOptions, "restUrl" | "registry">> & { fetchImpl: typeof fetch },
+  options: Required<Pick<LeaderboardOptions, "restUrl" | "registry">> & {
+    fetchImpl: typeof fetch;
+    conditions?: string[];
+  },
   page: number,
 ): Promise<SearchResponse> {
-  const condition = `transfer.recipient='${options.registry}'`;
+  const conditions = options.conditions ?? [`transfer.recipient='${options.registry}'`];
   const common = { order_by: "ORDER_BY_DESC" };
-  const attempts = [
-    new URLSearchParams({ query: condition, page: String(page), limit: String(PAGE_SIZE), ...common }),
-    new URLSearchParams({
-      events: condition,
-      "pagination.limit": String(PAGE_SIZE),
-      "pagination.offset": String((page - 1) * PAGE_SIZE),
-      ...common,
-    }),
-  ];
+  const query = new URLSearchParams({
+    query: conditions.join(" AND "),
+    page: String(page),
+    limit: String(PAGE_SIZE),
+    ...common,
+  });
+  const events = new URLSearchParams();
+  for (const condition of conditions) events.append("events", condition);
+  events.append("pagination.limit", String(PAGE_SIZE));
+  events.append("pagination.offset", String((page - 1) * PAGE_SIZE));
+  events.append("order_by", "ORDER_BY_DESC");
+  const attempts = [query, events];
   // Called as a plain function: the browser's own fetch throws "Illegal invocation" when it is called as a method.
   const { fetchImpl } = options;
   let lastStatus = 0;
@@ -96,6 +112,35 @@ async function searchPage(
   throw new Error(`QoreChain transaction search returned HTTP ${lastStatus}.`);
 }
 
+export function entriesFromPage(json: SearchResponse, registry: string): LeaderboardEntry[] {
+  const txs = json.txs ?? [];
+  const responses = json.tx_responses ?? [];
+  const found: LeaderboardEntry[] = [];
+  for (let i = 0; i < Math.min(txs.length, responses.length); i++) {
+    const tx = txs[i]!;
+    const result = responses[i]!;
+    if (result.code !== 0) continue;
+    const record = typeof tx.body?.memo === "string" ? decodeRecord(tx.body.memo) : undefined;
+    if (!record) continue;
+    const extensionTypes = [...(tx.body?.extension_options ?? []), ...(tx.body?.non_critical_extension_options ?? [])]
+      .map((extension) => extension["@type"])
+      .filter((type): type is string => typeof type === "string");
+    if (!hasHybridExtension(extensionTypes)) continue;
+    if (!hasVerifiedHybridEvent(result.events)) continue;
+    if ((tx.body?.messages?.length ?? 0) !== 1) continue;
+    const { signer, recipient } = bankSendParties(tx.body?.messages);
+    if (!signer || recipient !== registry || !result.txhash) continue;
+    found.push({
+      ...record,
+      address: signer,
+      txHash: result.txhash,
+      height: Number(result.height ?? 0),
+      ...(result.timestamp !== undefined ? { timestamp: result.timestamp } : {}),
+    });
+  }
+  return found;
+}
+
 export async function fetchQorechainLeaderboard(options: LeaderboardOptions): Promise<LeaderboardResult> {
   const fetchImpl = options.fetchImpl ?? fetch;
   const found: LeaderboardEntry[] = [];
@@ -104,29 +149,15 @@ export async function fetchQorechainLeaderboard(options: LeaderboardOptions): Pr
 
   for (let page = 1; page <= MAX_PAGES; page++) {
     const json = await searchPage({ restUrl: options.restUrl, registry: options.registry, fetchImpl }, page);
+    scanned += (json.txs ?? []).length;
+
+    found.push(
+      ...entriesFromPage(json, options.registry).filter(
+        (entry) => options.kind !== "daily" || entry.seed === options.dailySeed,
+      ),
+    );
+
     const txs = json.txs ?? [];
-    const responses = json.tx_responses ?? [];
-    scanned += txs.length;
-
-    for (let i = 0; i < Math.min(txs.length, responses.length); i++) {
-      const tx = txs[i]!;
-      const result = responses[i]!;
-      if (result.code !== 0) continue;
-      const record = typeof tx.body?.memo === "string" ? decodeRecord(tx.body.memo) : undefined;
-      if (!record) continue;
-      const extensionTypes = [...(tx.body?.extension_options ?? []), ...(tx.body?.non_critical_extension_options ?? [])]
-        .map((extension) => extension["@type"])
-        .filter((type): type is string => typeof type === "string");
-      if (!hasHybridExtension(extensionTypes)) continue;
-      if (!hasVerifiedHybridEvent(result.events)) continue;
-      // One bank send to the registry, nothing bundled with it.
-      if ((tx.body?.messages?.length ?? 0) !== 1) continue;
-      const { signer, recipient } = bankSendParties(tx.body?.messages);
-      if (!signer || recipient !== options.registry || !result.txhash) continue;
-      if (options.kind === "daily" && record.seed !== options.dailySeed) continue;
-      found.push({ ...record, address: signer, txHash: result.txhash, height: Number(result.height ?? 0) });
-    }
-
     const total = Number(json.total);
     if (txs.length < PAGE_SIZE || (Number.isFinite(total) && page * PAGE_SIZE >= total)) break;
     if (page === MAX_PAGES) truncated = true;
@@ -148,4 +179,31 @@ export async function fetchQorechainLeaderboard(options: LeaderboardOptions): Pr
     .sort((a, b) => b.score - a.score || b.seconds - a.seconds || b.height - a.height)
     .slice(0, 50);
   return { entries, scanned, truncated };
+}
+
+/** Returns verified score records sent by one wallet, newest first (up to the latest 500 transfers). */
+export async function fetchWalletHistory(options: WalletHistoryOptions): Promise<LeaderboardEntry[]> {
+  if (!isQorAddress(options.address)) throw new Error("A valid QoreChain wallet address is required.");
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const history: LeaderboardEntry[] = [];
+
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const json = await searchPage(
+      {
+        restUrl: options.restUrl,
+        registry: options.registry,
+        fetchImpl,
+        conditions: [`transfer.sender='${options.address}'`, `transfer.recipient='${options.registry}'`],
+      },
+      page,
+    );
+    const entries = entriesFromPage(json, options.registry);
+    history.push(...entries.filter((entry) => entry.address === options.address));
+
+    const txs = json.txs ?? [];
+    const total = Number(json.total);
+    if (txs.length < PAGE_SIZE || (Number.isFinite(total) && page * PAGE_SIZE >= total)) break;
+  }
+
+  return history;
 }

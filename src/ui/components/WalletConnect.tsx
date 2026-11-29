@@ -1,19 +1,19 @@
 import { useState } from "react";
-import { connectQorexWallet, forgetQorexAddress, savedQorexAddress } from "../../chain/wallet";
+import { connectQorexWallet, forgetQorexAddress } from "../../chain/wallet";
+import { useWallet } from "../../chain/useWallet";
 
 function shortAddress(address: string): string {
   return address.length > 18 ? `${address.slice(0, 9)}…${address.slice(-6)}` : address;
 }
 export function WalletConnect() {
-  const [address, setAddress] = useState<string | undefined>(() => savedQorexAddress());
+  const { address } = useWallet();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const connect = async (): Promise<void> => {
     setBusy(true);
     setError("");
     try {
-      const value = await connectQorexWallet();
-      setAddress(value);
+      await connectQorexWallet();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not connect QoreX.");
     } finally {
@@ -22,7 +22,6 @@ export function WalletConnect() {
   };
   const clear = (): void => {
     forgetQorexAddress();
-    setAddress(undefined);
     setError("");
   };
   return (

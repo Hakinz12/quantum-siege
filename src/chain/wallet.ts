@@ -1,6 +1,7 @@
 // Small wallet helpers shared by the chain code: finding QoreX, and turning its errors into
 // something a player can act on.
 import { getQorexNative, hasCapability, type QorexNativeProvider } from "@qorechain/qorex-types";
+import { isQorAddress } from "./config";
 
 export const CHAIN_ID = "qorechain-diana";
 export const FAUCET_URL = "https://dashboard.qorechain.io/faucet";
@@ -56,6 +57,34 @@ export function describeWalletError(err: unknown): string {
 }
 
 const SAVED_WALLET_KEY = "qds.wallet.address";
+type WalletAddressListener = () => void;
+const walletAddressListeners = new Set<WalletAddressListener>();
+let hasMemoryAddress = false;
+let memoryAddress: string | undefined;
+
+export function subscribeQorexAddress(listener: WalletAddressListener): () => void {
+  walletAddressListeners.add(listener);
+  return () => walletAddressListeners.delete(listener);
+}
+
+function notifyWalletAddressChanged(): void {
+  for (const listener of [...walletAddressListeners]) listener();
+}
+
+/** Saves the public address for this game and notifies all mounted wallet consumers. */
+export function setSavedQorexAddress(address: string): string {
+  const normalized = address.trim().toLowerCase();
+  if (!isQorAddress(normalized)) throw new Error("QoreX returned an invalid QoreChain address.");
+  memoryAddress = normalized;
+  hasMemoryAddress = true;
+  try {
+    localStorage.setItem(SAVED_WALLET_KEY, normalized);
+  } catch {
+    /* public address remains in memory for this visit */
+  }
+  notifyWalletAddressChanged();
+  return normalized;
+}
 
 /** Connect the current page to QoreX and return only the public account address. */
 export async function connectQorexWallet(): Promise<string> {
@@ -66,15 +95,11 @@ export async function connectQorexWallet(): Promise<string> {
   await native.enable(CHAIN_ID);
   const key = await native.getKey(CHAIN_ID);
   const address = key.bech32Address;
-  try {
-    localStorage.setItem(SAVED_WALLET_KEY, address);
-  } catch {
-    /* public address remains in memory for this visit */
-  }
-  return address;
+  return setSavedQorexAddress(address);
 }
 
 export function savedQorexAddress(): string | undefined {
+  if (hasMemoryAddress) return memoryAddress;
   try {
     return localStorage.getItem(SAVED_WALLET_KEY) || undefined;
   } catch {
@@ -84,9 +109,30 @@ export function savedQorexAddress(): string | undefined {
 
 /** Clears this game's remembered public address; it does not revoke QoreX site permissions. */
 export function forgetQorexAddress(): void {
+  memoryAddress = undefined;
+  hasMemoryAddress = true;
   try {
     localStorage.removeItem(SAVED_WALLET_KEY);
   } catch {
     /* ignore unavailable storage */
   }
+  notifyWalletAddressChanged();
+}
+
+function normalizedAddress(address: string | undefined): string | undefined {
+  if (typeof address !== "string") return undefined;
+  const normalized = address.trim().toLowerCase();
+  return isQorAddress(normalized) ? normalized : undefined;
+}
+
+export function walletAddressMatches(savedAddress: string | undefined, signerAddress: string): boolean {
+  const saved = normalizedAddress(savedAddress);
+  const signer = normalizedAddress(signerAddress);
+  return saved !== undefined && signer !== undefined && saved === signer;
+}
+
+export function syncSavedQorexAddressToSigner(signerAddress: string): boolean {
+  if (walletAddressMatches(savedQorexAddress(), signerAddress)) return false;
+  setSavedQorexAddress(signerAddress);
+  return true;
 }

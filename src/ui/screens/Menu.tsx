@@ -1,6 +1,10 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { dailySeed } from "../../siege/record";
+import { fetchWalletHistory } from "../../chain/leaderboard";
+import { REGISTRY_ADDRESS, REST_URL } from "../../chain/config";
+import { useWallet } from "../../chain/useWallet";
 import { useInstallPrompt } from "../hooks/useInstallPrompt";
+import { useOnline } from "../hooks/useOnline";
 import { useRunLoop } from "../hooks/useRunLoop";
 import { recordsStore } from "../../records/store";
 import { WalletConnect } from "../components/WalletConnect";
@@ -9,6 +13,7 @@ import type { Input } from "../../siege/types";
 interface Props {
   onPlay: (seed: number, daily: boolean) => void;
   onLeaderboard: () => void;
+  onHistory: () => void;
 }
 const NO_INPUT: Input = { x: 0, y: 0 };
 
@@ -22,12 +27,40 @@ export function randomSeed(): number {
   }
 }
 
-export function Menu({ onPlay, onLeaderboard }: Props) {
+function shortAddress(address: string): string {
+  return `${address.slice(0, 8)}…${address.slice(-5)}`;
+}
+
+export function Menu({ onPlay, onLeaderboard, onHistory }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const inputRef = useRef<Input>({ ...NO_INPUT });
-  const best = recordsStore.load().bestScore;
+  const wallet = useWallet();
+  const online = useOnline();
+  const localRecords = recordsStore.load(wallet.address);
+  const [chainBest, setChainBest] = useState<{ address: string; score: number }>();
   const { canInstall, install } = useInstallPrompt();
   useRunLoop({ canvasRef, inputRef, seed: 7, mode: "demo" });
+
+  useEffect(() => {
+    let active = true;
+    setChainBest(undefined);
+    const address = wallet.address;
+    if (!address || !online || !REGISTRY_ADDRESS) return;
+    void fetchWalletHistory({
+      restUrl: REST_URL,
+      registry: REGISTRY_ADDRESS,
+      address,
+    })
+      .then((history) => {
+        if (active) setChainBest({ address, score: history.reduce((best, entry) => Math.max(best, entry.score), 0) });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [wallet.address, online]);
+  const walletBest = chainBest?.address === wallet.address ? chainBest : undefined;
+  const displayedBest = Math.max(localRecords.bestScore, walletBest && "score" in walletBest ? walletBest.score : 0);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
@@ -66,8 +99,12 @@ export function Menu({ onPlay, onLeaderboard }: Props) {
         </div>
         <div className="menu-meta">
           <div>
-            <span>PERSONAL BEST</span>
-            <b>{best.toLocaleString("en-US")}</b>
+            <span>PERSONAL BEST · {wallet.address ? shortAddress(wallet.address) : "GUEST"}</span>
+            <b>{displayedBest.toLocaleString("en-US")}</b>
+            <small>
+              LOCAL {localRecords.bestScore.toLocaleString("en-US")}
+              {wallet.address && walletBest ? ` · ON-CHAIN ${walletBest.score.toLocaleString("en-US")}` : ""}
+            </small>
           </div>
           <div>
             <span>Q-DAY EVENT</span>
@@ -83,6 +120,9 @@ export function Menu({ onPlay, onLeaderboard }: Props) {
         <div className="menu-footer-actions">
           <button className="btn btn-quiet" onClick={onLeaderboard}>
             LEADERBOARD
+          </button>
+          <button className="btn btn-quiet" onClick={onHistory}>
+            MY UPLOADS
           </button>
           {canInstall ? (
             <button className="btn btn-quiet" onClick={() => void install()}>

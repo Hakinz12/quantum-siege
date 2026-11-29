@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { fetchQorechainLeaderboard, type LeaderboardEntry, type LeaderboardKind } from "../../chain/leaderboard";
 import { REGISTRY_ADDRESS, REST_URL } from "../../chain/config";
 import { dailySeed } from "../../siege/record";
+import { useWallet } from "../../chain/useWallet";
 import { clock } from "../components/Hud";
 import { ProofModal } from "../components/ProofModal";
 import { WalletConnect } from "../components/WalletConnect";
@@ -22,6 +23,7 @@ type View =
   | { state: "ready"; entries: LeaderboardEntry[]; scanned: number; truncated: boolean };
 
 export function Leaderboard({ onBack }: Props) {
+  const wallet = useWallet();
   const [kind, setKind] = useState<LeaderboardKind>("overall");
   const [view, setView] = useState<View>({ state: "idle" });
   const online = useOnline();
@@ -62,6 +64,7 @@ export function Leaderboard({ onBack }: Props) {
             Built only from score records the chain returned: successful transfers to the score registry, with the
             post-quantum signature extension and a verified hybrid-signature event.
           </p>
+          <p>{wallet.address ? `Connected wallet: ${short(wallet.address)}` : "Guest mode"}</p>
         </div>
         <WalletConnect />
       </header>

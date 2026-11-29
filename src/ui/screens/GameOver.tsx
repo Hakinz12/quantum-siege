@@ -5,13 +5,16 @@ import { SealPanel } from "../components/SealPanel";
 import { clock } from "../components/Hud";
 import { WalletConnect } from "../components/WalletConnect";
 import type { Lesson } from "../hooks/useRunLoop";
+import { useWallet } from "../../chain/useWallet";
 
 interface Props {
   run: RunSummary;
+  owner: string | undefined;
   lesson: Lesson;
   daily: boolean;
   onAgain: () => void;
   onMenu: () => void;
+  onHistory: () => void;
 }
 const LESSON: Record<Lesson, { title: string; body: string }> = {
   early: {
@@ -27,9 +30,15 @@ const LESSON: Record<Lesson, { title: string; body: string }> = {
     body: "You made it through Q-Day. Keep moving, collect gems and choose upgrades to see how much longer you can survive.",
   },
 };
-export function GameOver({ run, lesson, daily, onAgain, onMenu }: Props) {
-  const recorded = useMemo(() => recordsStore.recordRun(run), [run]);
+function shortAddress(address: string): string {
+  return `${address.slice(0, 8)}…${address.slice(-5)}`;
+}
+
+export function GameOver({ run, owner, lesson, daily, onAgain, onMenu, onHistory }: Props) {
+  const wallet = useWallet();
+  const recorded = useMemo(() => recordsStore.recordRun(owner, run), [owner, run]);
   const text = LESSON[lesson];
+  const ownerLabel = owner ? shortAddress(owner) : "GUEST";
   return (
     <main className="over over-space">
       <div className="over-wallet-top">
@@ -73,6 +82,12 @@ export function GameOver({ run, lesson, daily, onAgain, onMenu }: Props) {
               ? "FIRST RUN ON THIS DEVICE"
               : `PERSONAL BEST · ${recorded.records.bestScore.toLocaleString("en-US")}`}
           {daily ? " · DAILY CHALLENGE" : ""}
+          <small>
+            OWNER {ownerLabel}
+            {wallet.address !== owner
+              ? ` · CURRENT WALLET ${wallet.address ? shortAddress(wallet.address) : "GUEST"}`
+              : ""}
+          </small>
         </p>
         <div className="panel-actions">
           <button type="button" className="btn btn-primary" autoFocus onClick={onAgain}>
@@ -83,7 +98,7 @@ export function GameOver({ run, lesson, daily, onAgain, onMenu }: Props) {
           </button>
         </div>
       </section>
-      <SealPanel run={run} />
+      <SealPanel run={run} onHistory={onHistory} />
     </main>
   );
 }

@@ -81,6 +81,9 @@ and that its hybrid signature verified. It does not prove the run was played fai
 
 The daily challenge gives everyone the same seed (the UTC day), so everyone faces the same enemies.
 
+- Personal bests are kept separately for each QoreX wallet and guest play, with a verified on-chain best shown when available.
+- MY UPLOADS combines this device's saved submissions with verified records from QoreChain, and can be browsed offline.
+
 ## Play
 
 | Input | Action |

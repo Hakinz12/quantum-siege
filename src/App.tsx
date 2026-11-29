@@ -5,16 +5,20 @@ import { GameOver } from "./ui/screens/GameOver";
 import { Menu, randomSeed } from "./ui/screens/Menu";
 import { Play } from "./ui/screens/Play";
 import { Leaderboard } from "./ui/screens/Leaderboard";
+import { History } from "./ui/screens/History";
 import type { Lesson } from "./ui/hooks/useRunLoop";
 import type { RunSummary } from "./siege/types";
+import { useWallet } from "./chain/useWallet";
 
 type Screen =
   | { name: "menu" }
-  | { name: "play"; seed: number; daily: boolean; n: number }
-  | { name: "over"; run: RunSummary; lesson: Lesson; daily: boolean }
-  | { name: "leaderboard" };
+  | { name: "play"; seed: number; daily: boolean; n: number; owner: string | undefined }
+  | { name: "over"; run: RunSummary; lesson: Lesson; daily: boolean; owner: string | undefined }
+  | { name: "leaderboard" }
+  | { name: "history" };
 
 export function App() {
+  const wallet = useWallet();
   const [screen, setScreen] = useState<Screen>({ name: "menu" });
   useEffect(() => {
     loadMuted();
@@ -36,16 +40,25 @@ export function App() {
 
   const toMenu = useCallback(() => setScreen({ name: "menu" }), []);
   const toLeaderboard = useCallback(() => setScreen({ name: "leaderboard" }), []);
+  const toHistory = useCallback(() => setScreen({ name: "history" }), []);
   const play = useCallback(
     (seed: number, daily: boolean) =>
-      setScreen((current) => ({ name: "play", seed, daily, n: (current.name === "play" ? current.n : 0) + 1 })),
-    [],
+      setScreen((current) => ({
+        name: "play",
+        seed,
+        daily,
+        n: (current.name === "play" ? current.n : 0) + 1,
+        owner: wallet.address,
+      })),
+    [wallet.address],
   );
   switch (screen.name) {
     case "menu":
-      return <Menu onPlay={play} onLeaderboard={toLeaderboard} />;
+      return <Menu onPlay={play} onLeaderboard={toLeaderboard} onHistory={toHistory} />;
     case "leaderboard":
       return <Leaderboard onBack={toMenu} />;
+    case "history":
+      return <History onBack={toMenu} />;
     case "play":
       return (
         <Play
@@ -53,7 +66,7 @@ export function App() {
           seed={screen.seed}
           daily={screen.daily}
           onQuit={toMenu}
-          onOver={(run, lesson) => setScreen({ name: "over", run, lesson, daily: screen.daily })}
+          onOver={(run, lesson) => setScreen({ name: "over", run, lesson, daily: screen.daily, owner: screen.owner })}
         />
       );
     case "over":
@@ -62,8 +75,10 @@ export function App() {
           run={screen.run}
           lesson={screen.lesson}
           daily={screen.daily}
+          owner={screen.owner}
           onAgain={() => play(screen.daily ? screen.run.seed : randomSeed(), screen.daily)}
           onMenu={toMenu}
+          onHistory={toHistory}
         />
       );
   }

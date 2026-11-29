@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fetchQorechainLeaderboard, type LeaderboardOptions } from "../src/chain/leaderboard";
+import {
+  entriesFromPage,
+  fetchQorechainLeaderboard,
+  fetchWalletHistory,
+  type LeaderboardOptions,
+} from "../src/chain/leaderboard";
 import { isQorAddress } from "../src/chain/config";
 import { encodeRecord } from "../src/siege/record";
 import type { RunSummary } from "../src/siege/types";
@@ -17,6 +22,7 @@ const run: RunSummary = {
   gameVersion: "2.1.0-space-2d",
 };
 const hybrid = "/qorechain.pqc.v1.PQCHybridSignature";
+const WALLET = "qor1v3cu4x2zfmp6djtnpqgcewpanwuyur288hapuk";
 
 interface TxOptions {
   code?: number;
@@ -24,6 +30,7 @@ interface TxOptions {
   extension?: string;
   to?: string;
   messages?: number;
+  timestamp?: string;
 }
 
 function tx(memo: string, address: string, options: TxOptions = {}) {
@@ -43,6 +50,7 @@ function tx(memo: string, address: string, options: TxOptions = {}) {
       code: options.code ?? 0,
       height: "120",
       txhash: `${address.slice(-6)}HASH`,
+      ...(options.timestamp ? { timestamp: options.timestamp } : {}),
       events:
         options.verified === false
           ? []
@@ -69,6 +77,54 @@ const base = (fetchImpl: typeof fetch, over: Partial<LeaderboardOptions> = {}): 
 });
 
 describe("QoreChain leaderboard filtering", () => {
+  it("returns only valid verified history for the requested wallet", async () => {
+    const mine = tx(encodeRecord(run), WALLET);
+    const other = tx(encodeRecord({ ...run, score: 99999 }), "qor1anotherwallet");
+    const failed = tx(encodeRecord({ ...run, score: 88888 }), WALLET, { code: 4 });
+    const unverified = tx(encodeRecord({ ...run, score: 77777 }), WALLET, { verified: false });
+    const forged = tx(encodeRecord(run).replace(/\|[0-9a-f]+$/, "|00000000"), WALLET);
+    const bundled = tx(encodeRecord(run), WALLET, { messages: 2 });
+    const history = await fetchWalletHistory({
+      restUrl: "/lcd",
+      registry: REGISTRY,
+      address: WALLET,
+      fetchImpl: jsonFetch(page([mine, other, failed, unverified, forged, bundled])),
+    });
+    expect(history).toHaveLength(1);
+    expect(history[0]).toMatchObject({ address: WALLET, score: run.score });
+  });
+
+  it("searches sender and registry together and falls back to repeated events", async () => {
+    const urls: string[] = [];
+    const fetchImpl = (async (url: string) => {
+      urls.push(String(url));
+      return urls.length === 1 ? new Response("bad request", { status: 400 }) : Response.json(page([]));
+    }) as typeof fetch;
+    await fetchWalletHistory({ restUrl: "/lcd", registry: REGISTRY, address: WALLET, fetchImpl });
+    const query = new URL(urls[0]!, "https://example.test");
+    const events = new URL(urls[1]!, "https://example.test").searchParams.getAll("events");
+    expect(query.searchParams.get("query")).toBe(`transfer.sender='${WALLET}' AND transfer.recipient='${REGISTRY}'`);
+    expect(events).toEqual([`transfer.sender='${WALLET}'`, `transfer.recipient='${REGISTRY}'`]);
+  });
+
+  it("exposes page validation with its transaction timestamp", () => {
+    const timestamp = "2026-11-28T12:30:00Z";
+    const entry = entriesFromPage(page([tx(encodeRecord(run), WALLET, { timestamp })]), REGISTRY);
+    expect(entry).toHaveLength(1);
+    expect(entry[0]).toMatchObject({ address: WALLET, score: run.score, timestamp });
+  });
+
+  it("rejects an invalid address for wallet history", async () => {
+    await expect(
+      fetchWalletHistory({
+        restUrl: "/lcd",
+        registry: REGISTRY,
+        address: "not-an-address",
+        fetchImpl: jsonFetch(page([])),
+      }),
+    ).rejects.toThrow("valid QoreChain wallet address");
+  });
+
   it("includes only successful, matching, hybrid-verified score records sent to the registry", async () => {
     const valid = tx(encodeRecord(run), "qor1playerexampleaddress");
     const unverified = tx(encodeRecord({ ...run, score: 99999 }), "qor1unverifiedaddress", { verified: false });
